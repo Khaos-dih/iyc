@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MUN Attendance Tracker</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            margin: 0;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+
+        h1 {
+            color: #333;
+            text-align: center;
+            margin-bottom: 30px;
+        }
+
+        .tabs {
+            display: flex;
+            border-bottom: 2px solid #ddd;
+            margin-bottom: 20px;
+        }
+
+        .tab {
+            padding: 12px 24px;
+            cursor: pointer;
+            background: #f0f0f0;
+            border: none;
+            margin-right: 4px;
+            border-radius: 8px 8px 0 0;
+            font-size: 16px;
+            transition: background-color 0.3s;
+        }
+
+        .tab.active {
+            background: #007bff;
+            color: white;
+        }
+
+        .tab:hover:not(.active) {
+            background: #e0e0e0;
+        }
+
+        .tab-content {
+            display: none;
+        }
+
+        .tab-content.active {
+            display: block;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 20px;
+        }
+
+        th, td {
+            padding: 12px;
+            text-align: left;
+            border-bottom: 1px solid #ddd;
+        }
+
+        th {
+            background-color: #f8f9fa;
+            font-weight: bold;
+            color: #333;
+        }
+
+        tr:hover {
+            background-color: #f8f9fa;
+        }
+
+        .checkbox-cell {
+            text-align: center;
+        }
+
+        input[type="checkbox"] {
+            transform: scale(1.2);
+            cursor: pointer;
+        }
+
+        .controls {
+            margin-bottom: 20px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .export-btn, .save-btn {
+            padding: 10px 20px;
+            background: #28a745;
+            color: white;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 14px;
+            transition: background-color 0.3s;
+        }
+
+        .export-btn:hover, .save-btn:hover {
+            background: #218838;
+        }
+
+        .save-btn {
+            background: #007bff;
+        }
+
+        .save-btn:hover {
+            background: #0056b3;
+        }
+
+        .loading {
+            text-align: center;
+            color: #666;
+            font-style: italic;
+        }
+
+        .error {
+            background: #f8d7da;
+            color: #721c24;
+            padding: 10px;
+            border-radius: 4px;
+            margin-bottom: 20px;
+        }
+
+        .success {
+            background: #d4edda;
+            color: #155724;
+            padding: 10px;
+            border-radius: 4px;
+            margin-bottom: 20px;
+        }
+
+        .committee-info {
+            margin-bottom: 15px;
+            padding: 10px;
+            background: #e9ecef;
+            border-radius: 4px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>MUN Attendance Tracker</h1>
+
+        <div class="controls">
+            <div>
+                <button class="save-btn" onclick="saveAllAttendance()">💾 Save All Changes</button>
+            </div>
+            <div>
+                <button class="export-btn" onclick="exportCSV()">📊 Export to CSV</button>
+            </div>
+        </div>
+
+        <div id="message"></div>
+
+        <div class="tabs" id="tabs">
+            <!-- Tabs will be populated by JavaScript -->
+        </div>
+
+        <div id="tab-contents">
+            <!-- Tab contents will be populated by JavaScript -->
+        </div>
+    </div>
+
+    <script>
+        let committees = [];
+        let attendanceChanges = new Map();
+
+        // Load committees and delegates on page load
+        async function loadCommittees() {
+            try {
+                showMessage('Loading committees...', 'loading');
+                const response = await fetch('/api/committees');
+                if (!response.ok) throw new Error('Failed to fetch committees');
+
+                committees = await response.json();
+                renderTabs();
+                hideMessage();
+            } catch (error) {
+                console.error('Error loading committees:', error);
+                showMessage('Error loading committees: ' + error.message, 'error');
+            }
+        }
+
+        // Render tabs and content
+        function renderTabs() {
+            const tabsContainer = document.getElementById('tabs');
+            const contentsContainer = document.getElementById('tab-contents');
+
+            tabsContainer.innerHTML = '';
+            contentsContainer.innerHTML = '';
+
+            committees.forEach((committee, index) => {
+                // Create tab
+                const tab = document.createElement('button');
+                tab.className = `tab ${index === 0 ? 'active' : ''}`;
+                tab.textContent = committee.name;
+                tab.onclick = () => switchTab(index);
+                tabsContainer.appendChild(tab);
+
+                // Create tab content
+                const content = document.createElement('div');
+                content.className = `tab-content ${index === 0 ? 'active' : ''}`;
+                content.id = `tab-${index}`;
+
+                content.innerHTML = `
+                    <div class="committee-info">
+                        <strong>${committee.name}</strong> - ${committee.delegates.length} delegates
+                    </div>
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Delegate Name</th>
+                                <th>Country</th>
+                                <th class="checkbox-cell">Day 1</th>
+                                <th class="checkbox-cell">Day 2</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            ${committee.delegates.map(delegate => `
+                                <tr>
+                                    <td>${delegate.name}</td>
+                                    <td>${delegate.country}</td>
+                                    <td class="checkbox-cell">
+                                        <input type="checkbox" 
+                                               ${delegate.day1_present ? 'checked' : ''} 
+                                               onchange="updateAttendance(${delegate.id}, 'day1', this.checked)">
+                                    </td>
+                                    <td class="checkbox-cell">
+                                        <input type="checkbox" 
+                                               ${delegate.day2_present ? 'checked' : ''} 
+                                               onchange="updateAttendance(${delegate.id}, 'day2', this.checked)">
+                                    </td>
+                                </tr>
+                            `).join('')}
+                        </tbody>
+                    </table>
+                `;
+
+                contentsContainer.appendChild(content);
+            });
+        }
+
+        // Switch between tabs
+        function switchTab(index) {
+            // Update tab buttons
+            document.querySelectorAll('.tab').forEach((tab, i) => {
+                tab.classList.toggle('active', i === index);
+            });
+
+            // Update tab contents
+            document.querySelectorAll('.tab-content').forEach((content, i) => {
+                content.classList.toggle('active', i === index);
+            });
+        }
+
+        // Update attendance locally (track changes)
+        function updateAttendance(delegateId, day, isPresent) {
+            if (!attendanceChanges.has(delegateId)) {
+                // Find current values
+                let currentDay1 = false, currentDay2 = false;
+                for (const committee of committees) {
+                    const delegate = committee.delegates.find(d => d.id === delegateId);
+                    if (delegate) {
+                        currentDay1 = delegate.day1_present;
+                        currentDay2 = delegate.day2_present;
+                        break;
+                    }
+                }
+                attendanceChanges.set(delegateId, { day1_present: currentDay1, day2_present: currentDay2 });
+            }
+
+            const changes = attendanceChanges.get(delegateId);
+            if (day === 'day1') {
+                changes.day1_present = isPresent;
+            } else {
+                changes.day2_present = isPresent;
+            }
+        }
+
+        // Save all attendance changes
+        async function saveAllAttendance() {
+            if (attendanceChanges.size === 0) {
+                showMessage('No changes to save.', 'success');
+                return;
+            }
+
+            try {
+                showMessage('Saving attendance...', 'loading');
+
+                for (const [delegateId, attendance] of attendanceChanges) {
+                    const response = await fetch('/api/attendance', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            delegate_id: delegateId,
+                            day1_present: attendance.day1_present,
+                            day2_present: attendance.day2_present
+                        })
+                    });
+
+                    if (!response.ok) throw new Error(`Failed to save attendance for delegate ${delegateId}`);
+                }
+
+                attendanceChanges.clear();
+                showMessage('All attendance saved successfully!', 'success');
+
+                // Reload data to sync with server
+                await loadCommittees();
+            } catch (error) {
+                console.error('Error saving attendance:', error);
+                showMessage('Error saving attendance: ' + error.message, 'error');
+            }
+        }
+
+        // Export to CSV
+        async function exportCSV() {
+            try {
+                showMessage('Exporting data...', 'loading');
+                const response = await fetch('/api/export');
+                if (!response.ok) throw new Error('Failed to export data');
+
+                const blob = await response.blob();
+                const url = window.URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = 'mun_attendance.csv';
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                window.URL.revokeObjectURL(url);
+
+                showMessage('Data exported successfully!', 'success');
+            } catch (error) {
+                console.error('Error exporting CSV:', error);
+                showMessage('Error exporting data: ' + error.message, 'error');
+            }
+        }
+
+        // Show message to user
+        function showMessage(text, type) {
+            const messageDiv = document.getElementById('message');
+            messageDiv.textContent = text;
+            messageDiv.className = type;
+        }
+
+        // Hide message
+        function hideMessage() {
+            const messageDiv = document.getElementById('message');
+            messageDiv.textContent = '';
+            messageDiv.className = '';
+        }
+
+        // Initialize the app
+        document.addEventListener('DOMContentLoaded', loadCommittees);
+    </script>
+</body>
+</html>
